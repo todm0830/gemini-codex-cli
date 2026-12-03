@@ -14,19 +14,32 @@ $runner = Join-Path $HOME ".gemini\config\skills\gemini-codex-cli\scripts\codex-
 $taskId = "20261202-01"
 ```
 
-runner 自动定位 Codex 桌面版 CLI，默认使用 `gpt-6.2-sol` 和 `max`，支持 `-CodexPath`、`-Model` 和 `-ReasoningEffort` 覆盖。review 和 exec 需要外层终端可访问 Codex 服务及相应登录态。非 Git 目录会自动传入 `--skip-git-repo-check`。
+runner 自动定位 Codex 桌面版 CLI，默认使用 `gpt-6.2-sol` 和 `max`，支持 `-CodexPath`、`-Model`、`-ReasoningEffort` 和 `-ReviewMode` 覆盖。review 和 exec 需要外层终端可访问 Codex 服务及相应登录态。非 Git 目录会自动传入 `--skip-git-repo-check`。
+
+## 协作权重模式（`-ReviewMode`）
+
+在进入阶段 1 与阶段 2 前，确定本次方案制定的双模型权重模式（用户可在对话中直接指定，未指定时默认使用 `gemini-lead`；若任务属于开放性架构/算法选型，可在阶段 1 简要向用户确认是否改用 `co-design`）：
+
+| 模式 | 参数值 | 方案权重与分工 | 阶段 3（Gemini 修订）采纳原则 |
+| :--- | :--- | :--- | :--- |
+| **Gemini 主导（默认）** | `gemini-lead` | **以 Gemini 的方案框架为主**。Codex 仅负责可行性检查、理论/公式/逻辑错误排查与边界疏漏审查，不提出替换整体框架或风格偏好类重构建议（除非证明原框架不可行）。 | 必须修复所有经证实的理论错误与硬性疏漏；**严格保留既有主框架**，对越界重构建议默认驳回并说明理由。 |
+| **双模型综合** | `co-design` | **Gemini 拟定初版，双方优势综合**。Codex 除查错外，可提出有收益/代价依据的建设性架构、算法或实现优化建议，最终方案为双方综合结果。 | 逐条评估错误修复与建设性优化，择优融合进 `03_task_spec.md`；在汇报中区分“错误修复”与“方案融合点”，重大路线分歧交由用户拍板。 |
 
 ## 阶段 1　Gemini 拟定方案
 
-在任务目录中写入 `01_plan.md`，列明目标、拟修改文件、接口和边界条件，以及可执行的验收命令。
+在任务目录中写入 `01_plan.md`，列明目标、拟修改文件、接口和边界条件，以及可执行的验收命令（并在顶部注明本次采用的协作权重模式 `gemini-lead` 或 `co-design`）。
 
 ## 阶段 2　Codex 只读审核
 
 ```powershell
+# 默认 gemini-lead（Gemini 主导框架，Codex 只查可行性/理论错误/疏漏）
 & $runner -Action review -TaskId $taskId
+
+# 或切换为 co-design（双模型综合方案）
+& $runner -Action review -TaskId $taskId -ReviewMode co-design
 ```
 
-runner 使用 `read-only` 沙箱。本轮退出码为 0、生成非空报告且工作区文件无变动时，才发布顶层 `02_review.md`。新任务此时进入 `reviewed`。Gemini 根据本轮成功结果逐条评估审核意见。
+runner 使用 `read-only` 沙箱，并将本次 `review_mode` 记录到 `state.json`。本轮退出码为 0、生成非空报告且工作区文件无变动时，才发布顶层 `02_review.md`。新任务此时进入 `reviewed`。Gemini 按上述协作权重模式逐条评估审核意见。
 
 ## 阶段 3　人工确认与批准记录
 

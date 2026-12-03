@@ -31,6 +31,7 @@ Stage 5: Verify      codex-runner.ps1 -Action verify
 
 ## Key Safeguards
 
+- **Configurable planning weight (`-ReviewMode`)**: Choose between `gemini-lead` (default — Gemini owns the main framework while Codex strictly audits feasibility, theoretical/logic errors, and omissions without unsolicited rewrites) and `co-design` (Codex also proposes constructive architectural/algorithmic improvements to synthesize with Gemini's plan). The selected mode is recorded in `state.json`.
 - **Per-round artifact isolation (`runs/<action>-XXX/`)**: Retries never accidentally reuse stale `02_review.md` or `04_exec_summary.md` if the CLI exits `0` without producing a fresh report.
 - **Hash-pinned human approval (`state.json`)**: `approve` binds the exact `03_task_spec.md` SHA-256, repository baseline, allowed file paths, and verification commands; `exec` refuses to run if the spec changes after approval and holds a read lock during execution.
 - **Independent verification gate (`verify`)**: `exec` only advances the task to `awaiting_verification`. Only passing both scope checks and independent test execution moves the task to `verified`.
@@ -78,11 +79,14 @@ Open any project in Antigravity and trigger the skill explicitly:
 /gemini-codex-cli Add rate limiting to the login endpoint
 ```
 
-You can also override the default Codex model (`gpt-6.2-sol`) or reasoning effort (`max`) via runner parameters:
+You can also override the review weight mode (`gemini-lead` or `co-design`), Codex model (`gpt-6.2-sol`), or reasoning effort (`max`) via runner parameters:
 
 ```powershell
 $runner = Join-Path $HOME ".gemini\config\skills\gemini-codex-cli\scripts\codex-runner.ps1"
-& $runner -Action review -TaskId 20261202-01 -Model "gpt-6.2-sol" -ReasoningEffort "max"
+# Default: Gemini-led framework, Codex audits feasibility/errors/omissions
+& $runner -Action review -TaskId 20261202-01 -ReviewMode "gemini-lead"
+# Co-design: Codex also proposes constructive optimizations for synthesis
+& $runner -Action review -TaskId 20261202-01 -ReviewMode "co-design" -Model "gpt-6.2-sol" -ReasoningEffort "max"
 ```
 
 > Add `.workflow/` to your project's `.gitignore` (or `.git/info/exclude`) so task handoff artifacts are not committed.

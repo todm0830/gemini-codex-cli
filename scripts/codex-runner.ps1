@@ -17,6 +17,8 @@ param(
     [string]$Model = "gpt-6.2-sol",
     [ValidatePattern('^[a-zA-Z0-9_-]*$')]
     [string]$ReasoningEffort = "max",
+    [ValidateSet("gemini-lead", "co-design")]
+    [string]$ReviewMode = "gemini-lead",
     [string]$CodexPath = ""
 )
 
@@ -24,6 +26,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 $Action = $Action.ToLowerInvariant()
+$ReviewMode = $ReviewMode.ToLowerInvariant()
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $utf8
 $OutputEncoding = $utf8
@@ -370,7 +373,11 @@ function Invoke-CodexRound {
             throw "Plan file missing or empty: $planPath"
         }
         $sandbox = "read-only"
-        $prompt = "请阅读 .workflow/$TaskId/01_plan.md 并结合项目代码审核方案，指出逻辑问题、边界条件、过度设计及修改建议。输出结构化评审意见，全程只读。"
+        if ($ReviewMode -eq "co-design") {
+            $prompt = "请阅读 .workflow/$TaskId/01_plan.md 并结合项目代码进行联合方案评审（模式：co-design）。请在核查可行性、理论/逻辑错误与边界疏漏的基础上，进一步提出建设性的架构、算法或实现优化意见（可给出更优替代方案，但每条建设性建议必须写明相对原方案的收益与取舍代价，避免空泛挑刺）。最终方案将综合 Gemini 与你的意见形成。请按【阻塞错误/疏漏】与【建设性优化建议】两类结构化输出，全程只读。"
+        } else {
+            $prompt = "请阅读 .workflow/$TaskId/01_plan.md 并结合项目代码进行严格的可行性与正确性评审（模式：gemini-lead）。本任务以 Gemini 拟定的方案框架为主，请严格沿用既有主框架，重点核查：1) 方案可行性；2) 理论、公式或逻辑错误；3) 关键疏漏与边界条件；4) 潜在运行风险。请勿提出替换整体框架或风格偏好类的重构建议（除非能够证实原框架不可行或存在无法修复的理论错误）。每条意见请标明级别（阻塞错误/疏漏/风险）、依据位置与最小修正建议，全程只读。"
+        }
     } else {
         $sandbox = "workspace-write"
         $prompt = "请按 .workflow/$TaskId/03_task_spec.md 完成已批准的修改并运行指定验证，汇报改动和结果。仅修改任务书允许的文件，交接产物由运行脚本管理。"
@@ -382,7 +389,11 @@ function Invoke-CodexRound {
     if ($ReasoningEffort) { $cliArgs += @("-c", "model_reasoning_effort='$ReasoningEffort'") }
     $cliArgs += "-"
 
-    Write-Host "Starting $($Run.run_id) with $version, sandbox=$sandbox."
+    if ($Action -eq "review") {
+        Write-Host "Starting $($Run.run_id) with $version, sandbox=$sandbox, review_mode=$ReviewMode."
+    } else {
+        Write-Host "Starting $($Run.run_id) with $version, sandbox=$sandbox."
+    }
     $roundOutput = Get-ProjectRelativePath -Path $OutputPath
     $before = Get-FileManifest -RoundOutput $roundOutput
     try {
@@ -591,6 +602,7 @@ try {
         codex_exit_code = $null
         model = $runModel
         reasoning_effort = $runEffort
+        review_mode = if ($Action -eq "review") { $ReviewMode } else { $null }
         powershell_version = $powerShellVersion
         artifact_path = "runs/$runId/$artifactName"
         spec_hash = $null

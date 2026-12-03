@@ -238,6 +238,7 @@ $metadata = [ordered]@{
     model = $args[[Array]::IndexOf($args, "-m") + 1]
     configs = @($args | Where-Object { $_ -match '^(approval_policy|model_reasoning_effort)=' })
     skip_git = ($args -contains "--skip-git-repo-check")
+    prompt = $prompt.Trim()
 }
 [IO.File]::WriteAllText($outputPath, (ConvertTo-Json -InputObject $metadata -Compress), $utf8)
 exit 0
@@ -360,6 +361,7 @@ exit /b %errorlevel%
         Assert-Equal ($PSVersionTable.PSVersion.ToString()) $run.powershell_version "PowerShell version in state"
         if ($run.action -eq "verify") {
             Assert-True ($null -eq $run.model) "verify used a model"
+            Assert-True ($null -eq $run.review_mode) "verify recorded a review_mode"
         } else {
             $cliRecord = Read-Json (Join-Path $fixture.TaskDir $run.artifact_path)
             $expectedSandbox = if ($run.action -eq "review") { "read-only" } else { "workspace-write" }
@@ -370,17 +372,28 @@ exit /b %errorlevel%
             Assert-True ($cliRecord.configs -contains "model_reasoning_effort='max'") "Actual CLI effort argument: $($cliRecord.configs -join ', ')"
             Assert-True ($cliRecord.configs -contains "approval_policy='never'") "Actual CLI approval policy: $($cliRecord.configs -join ', ')"
             Assert-True (-not $cliRecord.skip_git) "Git project received --skip-git-repo-check"
+            if ($run.action -eq "review") {
+                Assert-Equal "gemini-lead" $run.review_mode "Default review_mode in state"
+                Assert-True ($cliRecord.prompt -match "模式：gemini-lead") "Default review prompt missing gemini-lead marker"
+                Assert-True ($cliRecord.prompt -match "请勿提出替换整体框架") "gemini-lead prompt missing framework lock instruction"
+            } else {
+                Assert-True ($null -eq $run.review_mode) "exec recorded a review_mode"
+            }
         }
     }
-    Write-Pass 6 "Git 闭环通过，保留初始脏文件并记录模型、基线和轮次"
+    Write-Pass 6 "Git 闭环通过，保留初始脏文件并记录模型、基线、默认 gemini-lead 模式和轮次"
 
     $fixture = New-Fixture -Name "non git workflow"
-    Assert-Success (Invoke-Runner $fixture review) "Non-Git review"
+    Assert-Success (Invoke-Runner $fixture review -Options @{ ReviewMode = "co-design" }) "Non-Git co-design review"
     Approve-Fixture $fixture
     Assert-Success (Invoke-Runner $fixture exec) "Non-Git exec"
     Assert-Success (Invoke-Runner $fixture verify) "Non-Git verify"
     $state = Get-State $fixture
     Assert-Equal "verified" $state.status "Final non-Git state"
+    Assert-Equal "co-design" $state.runs[0].review_mode "co-design review_mode in state"
+    $reviewRecord = Read-Json (Join-Path $fixture.TaskDir $state.runs[0].artifact_path)
+    Assert-True ($reviewRecord.prompt -match "模式：co-design") "co-design review prompt missing marker"
+    Assert-True ($reviewRecord.prompt -match "建设性") "co-design review prompt missing constructive synthesis guidance"
     Assert-True (-not $state.approval.baseline.is_git) "Non-Git baseline state"
     $baseline = Read-Json (Join-Path $fixture.TaskDir $state.approval.baseline.manifest_path)
     Assert-Equal $abcHash $baseline.'source.txt' "Non-Git baseline file hash"
